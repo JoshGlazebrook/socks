@@ -778,7 +778,9 @@ class SocksClient extends EventEmitter implements SocksClient {
     // Peek at available data (we need at least 5 bytes to get the hostname length)
     const header = this.receiveBuffer.peek(5);
 
-    if (header[0] !== 0x05 || header[1] !== Socks5Response.Granted) {
+    if (header[0] !== 0x05) {
+      this.closeSocket(ERRORS.InvalidSocks5FinalHandshake);
+    } else if (header[1] !== Socks5Response.Granted) {
       this.closeSocket(
         `${ERRORS.InvalidSocks5FinalHandshakeRejected} - ${
           Socks5Response[header[1]]
