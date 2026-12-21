@@ -790,6 +790,81 @@ describe('SocksClient', () => {
   });
 });
 
+describe('SOCKS5 final handshake errors', () => {
+  async function startProxy(replies: Buffer[]) {
+    const sockets: net.Socket[] = [];
+    const server = net.createServer((socket) => {
+      sockets.push(socket);
+      socket.on('data', () => {
+        const reply = replies.shift();
+        if (reply) {
+          socket.write(reply);
+        }
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const {port} = server.address() as net.AddressInfo;
+    const close = () => {
+      sockets.forEach((socket) => socket.destroy());
+      server.close();
+    };
+    return {port, close};
+  }
+
+  async function connectAndGetError(replies: Buffer[]) {
+    const {port, close} = await startProxy(replies);
+    const client = new SocksClient({
+      destination: {host: '1.2.3.4', port: 80},
+      proxy: {host: '127.0.0.1', port, type: 5},
+      command: 'connect',
+      timeout: 2000,
+    });
+
+    try {
+      return await new Promise<Error>((resolve, reject) => {
+        client.once('error', resolve);
+        client.once('established', () =>
+          reject(new Error('Expected the connection to fail')),
+        );
+        client.connect();
+      });
+    } finally {
+      close();
+    }
+  }
+
+  it('should report an invalid reply version as an invalid handshake response', async () => {
+    const err = await connectAndGetError([
+      // VER METHOD(no auth)
+      Buffer.from([0x05, 0x00]),
+      // Invalid VER(0x04), REP(ConnectionRefused), RSV ATYP(IPv4) ADDR PORT
+      Buffer.from([0x04, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0]),
+    ]);
+
+    assert.match(
+      err.message,
+      /^Received invalid Socks5 final handshake response/,
+    );
+    assert.doesNotMatch(err.message, /Socks5 proxy rejected connection/);
+  });
+
+  it('should report a valid reply with a failure status as a proxy refusal', async () => {
+    const err = await connectAndGetError([
+      // VER METHOD(no auth)
+      Buffer.from([0x05, 0x00]),
+      // VER(0x05), REP(ConnectionRefused), RSV ATYP(IPv4) ADDR PORT
+      Buffer.from([0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0]),
+    ]);
+
+    assert.equal(
+      err.message,
+      'Socks5 proxy rejected connection - ConnectionRefused',
+    );
+  });
+});
+
 describe('utils', () => {
   it('should shuffle an array', () => {
     const arr = [1, 2, 3, 4, 5, 6];
