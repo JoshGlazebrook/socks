@@ -687,7 +687,14 @@ class SocksClient extends EventEmitter implements SocksClient {
   private async sendSocks5CustomAuthentication() {
     this.nextRequiredPacketBufferSize =
       this.options.proxy.custom_auth_response_size;
-    this.socket.write(await this.options.proxy.custom_auth_request_handler());
+
+    try {
+      this.socket.write(await this.options.proxy.custom_auth_request_handler());
+    } catch (err) {
+      this.closeSocket(err instanceof Error ? err.message : String(err));
+      return;
+    }
+
     this.setState(SocksClientState.SentAuthentication);
   }
 
@@ -728,9 +735,14 @@ class SocksClient extends EventEmitter implements SocksClient {
     } else if (
       this.socks5ChosenAuthType === this.options.proxy.custom_auth_method
     ) {
-      authResult = await this.handleSocks5CustomAuthHandshakeResponse(
-        this.receiveBuffer.get(this.options.proxy.custom_auth_response_size),
-      );
+      try {
+        authResult = await this.handleSocks5CustomAuthHandshakeResponse(
+          this.receiveBuffer.get(this.options.proxy.custom_auth_response_size),
+        );
+      } catch (err) {
+        this.closeSocket(err instanceof Error ? err.message : String(err));
+        return;
+      }
     }
 
     if (!authResult) {
