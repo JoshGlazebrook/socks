@@ -708,6 +708,35 @@ describe('SocksClient', () => {
     });
   });
 
+  describe('createConnectionChain timeout', () => {
+    it('should apply the timeout option to a proxy that never answers', async () => {
+      const sockets: net.Socket[] = [];
+      const server = net.createServer((socket) => {
+        sockets.push(socket);
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const {port} = server.address() as net.AddressInfo;
+      const proxy: SocksProxy = {host: '127.0.0.1', port, type: 5};
+
+      try {
+        await assert.rejects(
+          SocksClient.createConnectionChain({
+            destination: {host: 'example.com', port: 80},
+            proxies: [proxy, proxy],
+            command: 'connect',
+            timeout: 100,
+          }),
+          /Proxy connection timed out/,
+        );
+      } finally {
+        sockets.forEach((socket) => socket.destroy());
+        server.close();
+      }
+    });
+  });
+
   describe('bound address 0.0.0.0 with the proxy set by host', () => {
     // Starts a fake proxy that answers each request with the next reply.
     async function startProxy(replies: Buffer[]) {
