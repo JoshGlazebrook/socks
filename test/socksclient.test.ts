@@ -787,6 +787,39 @@ describe('SocksClient', () => {
         close();
       }
     });
+
+    it('should use the proxy host when a SOCKS5 ASSOCIATE reply gives ::', async () => {
+      const {port, close} = await startProxy([
+        // VER METHOD(no auth)
+        Buffer.from([0x05, 0x00]),
+        // VER REP RSV ATYP(IPv6) ADDR(::) PORT(4321)
+        Buffer.concat([
+          Buffer.from([0x05, 0x00, 0x00, 0x04]),
+          Buffer.alloc(16),
+          Buffer.from([0x10, 0xe1]),
+        ]),
+      ]);
+
+      const client = new SocksClient({
+        destination: {host: '0.0.0.0', port: 0},
+        proxy: {host: '127.0.0.1', port, type: 5},
+        command: 'associate',
+        timeout: 2000,
+      });
+
+      try {
+        const remoteHost = await new Promise<SocksRemoteHost>(
+          (resolve, reject) => {
+            client.once('established', (info) => resolve(info.remoteHost));
+            client.once('error', reject);
+            client.connect();
+          },
+        );
+        assert.deepStrictEqual(remoteHost, {host: '127.0.0.1', port: 4321});
+      } finally {
+        close();
+      }
+    });
   });
 });
 

@@ -854,6 +854,12 @@ class SocksClient extends EventEmitter implements SocksClient {
           ).canonicalForm(),
           port: buff.readUInt16BE(),
         };
+
+        // If given host is ::, assume remote proxy ip instead.
+        if (remoteHost.host === '0000:0000:0000:0000:0000:0000:0000:0000') {
+          remoteHost.host =
+            this.options.proxy.host || this.options.proxy.ipaddress;
+        }
       }
 
       // We have everything we need
@@ -971,6 +977,12 @@ class SocksClient extends EventEmitter implements SocksClient {
           ).canonicalForm(),
           port: buff.readUInt16BE(),
         };
+
+        // If given host is ::, assume remote proxy ip instead.
+        if (remoteHost.host === '0000:0000:0000:0000:0000:0000:0000:0000') {
+          remoteHost.host =
+            this.options.proxy.host || this.options.proxy.ipaddress;
+        }
       }
 
       this.setState(SocksClientState.Established);
