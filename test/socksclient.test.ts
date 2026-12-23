@@ -607,6 +607,65 @@ describe('SocksClient', () => {
     });
   });
 
+  describe('createConnection with a custom auth handler that fails', () => {
+    async function connect(handlers: Partial<SocksProxy>) {
+      // A proxy that picks auth method 0x80, then answers with two bytes.
+      const server = net.createServer((socket) => {
+        socket.once('data', () => {
+          socket.once('data', () => socket.write(Buffer.from([0x01, 0x00])));
+          socket.write(Buffer.from([0x05, 0x80]));
+        });
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const {port} = server.address() as net.AddressInfo;
+
+      try {
+        await SocksClient.createConnection({
+          destination: {host: 'example.com', port: 80},
+          proxy: {
+            host: '127.0.0.1',
+            port,
+            type: 5,
+            custom_auth_method: 0x80,
+            custom_auth_request_handler: async () => Buffer.from([0x01]),
+            custom_auth_response_size: 2,
+            custom_auth_response_handler: async () => true,
+            ...handlers,
+          },
+          command: 'connect',
+          timeout: 500,
+        });
+      } finally {
+        server.close();
+      }
+    }
+
+    it('should reject when custom_auth_request_handler rejects', async () => {
+      await assert.rejects(
+        connect({
+          custom_auth_request_handler: async () => {
+            throw new Error('no token');
+          },
+        }),
+        (err) => err instanceof SocksClientError && err.message === 'no token',
+      );
+    });
+
+    it('should reject when custom_auth_response_handler rejects', async () => {
+      await assert.rejects(
+        connect({
+          custom_auth_response_handler: async () => {
+            throw new Error('bad response');
+          },
+        }),
+        (err) =>
+          err instanceof SocksClientError && err.message === 'bad response',
+      );
+    });
+  });
+
   describe('createConnection with a non-ASCII SOCKS5 destination hostname', () => {
     it('should send the hostname length in UTF-8 bytes', async () => {
       // 'bücher.example' is 14 characters but 15 bytes in UTF-8.
