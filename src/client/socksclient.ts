@@ -197,6 +197,7 @@ class SocksClient extends EventEmitter implements SocksClient {
             command: 'connect',
             proxy: nextProxy,
             destination: nextDestination,
+            timeout: options.timeout,
             existing_socket: sock,
           });
 
