@@ -574,6 +574,56 @@ describe('SocksClient', () => {
     });
   });
 
+  describe('data that arrives together with the final SOCKS5 reply', () => {
+    async function connect() {
+      const server = net.createServer((socket) => {
+        socket.once('data', () => {
+          socket.once('data', () => {
+            // The command reply and the first bytes from the destination.
+            socket.write(
+              Buffer.concat([
+                Buffer.from([0x05, 0x00, 0x00, 0x01, 1, 2, 3, 4, 0, 80]),
+                Buffer.from('hello '),
+              ]),
+            );
+            setTimeout(() => socket.end('world'), 50);
+          });
+          socket.write(Buffer.from([0x05, 0x00]));
+        });
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const {port} = server.address() as net.AddressInfo;
+
+      const {socket} = await SocksClient.createConnection({
+        destination: {host: '1.2.3.4', port: 80},
+        proxy: {host: '127.0.0.1', port, type: 5},
+        command: 'connect',
+        timeout: 2000,
+      });
+      server.close();
+      return socket;
+    }
+
+    it('should reach a data listener', async () => {
+      const socket = await connect();
+      let received = '';
+      socket.on('data', (data: Buffer) => (received += data));
+      await new Promise((resolve) => socket.once('end', resolve));
+      assert.strictEqual(received, 'hello world');
+    });
+
+    it('should reach an async iterator', async () => {
+      const socket = await connect();
+      let received = '';
+      for await (const data of socket) {
+        received += data;
+      }
+      assert.strictEqual(received, 'hello world');
+    });
+  });
+
   describe('createConnection with SOCKS5 credentials over 255 bytes', () => {
     it('should reject instead of throwing from the socket data handler', async () => {
       // A proxy that picks username/password auth (0x02).

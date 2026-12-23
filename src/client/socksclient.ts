@@ -346,16 +346,12 @@ class SocksClient extends EventEmitter implements SocksClient {
       }
     }
 
-    // Listen for established event so we can re-emit any excess data received during handshakes.
+    // Listen for established event so we can put back any excess data received during handshakes.
     this.prependOnceListener('established', (info) => {
-      setImmediate(() => {
-        if (this.receiveBuffer.length > 0) {
-          const excessData = this.receiveBuffer.get(this.receiveBuffer.length);
-
-          info.socket.emit('data', excessData);
-        }
-        info.socket.resume();
-      });
+      if (this.receiveBuffer.length > 0) {
+        info.socket.unshift(this.receiveBuffer.get(this.receiveBuffer.length));
+      }
+      setImmediate(() => info.socket.resume());
     });
   }
 
