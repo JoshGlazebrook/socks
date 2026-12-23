@@ -854,6 +854,9 @@ class SocksClient extends EventEmitter implements SocksClient {
           ).canonicalForm(),
           port: buff.readUInt16BE(),
         };
+      } else {
+        this.closeSocket(ERRORS.InvalidSocks5FinalHandshake);
+        return;
       }
 
       // We have everything we need
@@ -971,6 +974,9 @@ class SocksClient extends EventEmitter implements SocksClient {
           ).canonicalForm(),
           port: buff.readUInt16BE(),
         };
+      } else {
+        this.closeSocket(ERRORS.InvalidSocks5IncomingConnectionResponse);
+        return;
       }
 
       this.setState(SocksClientState.Established);

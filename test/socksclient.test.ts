@@ -649,6 +649,60 @@ describe('SocksClient', () => {
     });
   });
 
+  describe('SOCKS5 reply with an unknown address type', () => {
+    async function run(command: 'connect' | 'bind', reply: Buffer) {
+      // A proxy that picks no auth (0x00), then sends the given reply.
+      const server = net.createServer((socket) => {
+        socket.once('data', () => {
+          socket.once('data', () => socket.write(reply));
+          socket.write(Buffer.from([0x05, 0x00]));
+        });
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const {port} = server.address() as net.AddressInfo;
+
+      const client = new SocksClient({
+        destination: {host: '1.2.3.4', port: 80},
+        proxy: {host: '127.0.0.1', port, type: 5},
+        command,
+        timeout: 500,
+      });
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          client.once('established', ({socket}) => {
+            socket.destroy();
+            resolve();
+          });
+          client.once('error', reject);
+          client.connect();
+        });
+      } finally {
+        server.close();
+      }
+    }
+
+    // VER REP RSV ATYP(5 is not assigned) ADDR PORT
+    const unknown = Buffer.from([0x05, 0x00, 0x00, 0x05, 1, 2, 3, 4, 0, 80]);
+
+    it('should fail a CONNECT', async () => {
+      await assert.rejects(
+        run('connect', unknown),
+        /Received invalid Socks5 final handshake response/,
+      );
+    });
+
+    it('should fail the second reply of a BIND', async () => {
+      const bound = Buffer.from([0x05, 0x00, 0x00, 0x01, 1, 2, 3, 4, 0, 80]);
+      await assert.rejects(
+        run('bind', Buffer.concat([bound, unknown])),
+        /Received invalid Socks5 incoming connection response/,
+      );
+    });
+  });
+
   describe('createConnectionChain', () => {
     it('should call the callback with an error when options validation fails and callback is provided', () => {
       SocksClient.createConnectionChain(
