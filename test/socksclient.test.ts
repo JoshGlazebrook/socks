@@ -2,7 +2,11 @@
 import {SocksClient} from '../src/client/socksclient';
 import * as assert from 'assert';
 import 'mocha';
-import {SocksRemoteHost, SocksProxy} from '../src/common/constants';
+import {
+  SocksClientOptions,
+  SocksRemoteHost,
+  SocksProxy,
+} from '../src/common/constants';
 import {SocksClientError, shuffleArray} from '../src/common/util';
 import {
   validateSocksClientOptions,
@@ -646,6 +650,41 @@ describe('SocksClient', () => {
       assert.strictEqual(request.length, 5 + hostLength + 2);
       assert.strictEqual(request.toString('utf8', 5, 5 + hostLength), host);
       assert.strictEqual(request.readUInt16BE(5 + hostLength), 443);
+    });
+  });
+
+  describe('socket options that net.Socket.connect() rejects', () => {
+    const options: SocksClientOptions = {
+      destination: {host: '1.2.3.4', port: 80},
+      proxy: {host: '127.0.0.1', port: 1080, type: 5},
+      command: 'connect',
+      timeout: 20,
+      socket_options: {localAddress: 'eth0', port: 1080},
+    };
+    const isSocksError = (err: unknown) =>
+      err instanceof SocksClientError && /Invalid IP address/.test(err.message);
+
+    it('should emit a single error event', async () => {
+      const errors: Error[] = [];
+      const client = new SocksClient(options);
+      client.on('error', (err) => errors.push(err));
+      client.connect();
+
+      // Wait until the timeout option has passed.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      assert.strictEqual(errors.length, 1);
+      assert.ok(isSocksError(errors[0]));
+    });
+
+    it('should reject the createConnection promise', async () => {
+      await assert.rejects(SocksClient.createConnection(options), isSocksError);
+    });
+
+    it('should call the createConnection callback with the error', async () => {
+      const err = await new Promise((resolve, reject) => {
+        SocksClient.createConnection(options, resolve).catch(reject);
+      });
+      assert.ok(isSocksError(err));
     });
   });
 

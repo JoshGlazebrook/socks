@@ -114,7 +114,6 @@ class SocksClient extends EventEmitter implements SocksClient {
       }
 
       const client = new SocksClient(options);
-      client.connect(options.existing_socket);
       client.once('established', (info: SocksClientEstablishedEvent) => {
         client.removeAllListeners();
         if (typeof callback === 'function') {
@@ -136,6 +135,8 @@ class SocksClient extends EventEmitter implements SocksClient {
           reject(err);
         }
       });
+
+      client.connect(options.existing_socket);
     });
   }
 
@@ -336,7 +337,13 @@ class SocksClient extends EventEmitter implements SocksClient {
     if (existingSocket) {
       this.socket.emit('connect');
     } else {
-      (this.socket as net.Socket).connect(this.getSocketOptions());
+      // Socket.connect() throws on options it does not accept (e.g. a localAddress that is not an IP).
+      try {
+        (this.socket as net.Socket).connect(this.getSocketOptions());
+      } catch (err) {
+        this.closeSocket(err.message);
+        return;
+      }
 
       if (
         this.options.set_tcp_nodelay !== undefined &&
